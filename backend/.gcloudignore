@@ -1,0 +1,10 @@
+.git
+.gitignore
+.venv
+__pycache__
+*.pyc
+static/cards/*
+!static/cards/.gitkeep
+.env
+.env.example
+repo_data.json

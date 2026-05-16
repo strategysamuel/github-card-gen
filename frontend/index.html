@@ -208,7 +208,7 @@
     </div>
 
     <script>
-        const API_BASE = "http://127.0.0.1:8080";
+        const API_BASE = "$BACKEND_URL" === "$" + "BACKEND_URL" ? "http://localhost:8080" : "$BACKEND_URL";
 
         async function generateCard() {
             const usernameInput = document.getElementById('username');

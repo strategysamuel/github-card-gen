@@ -22,6 +22,6 @@ mcp_toolset = McpToolset(
 github_card_agent = Agent(
     name="github_card_agent",
     instruction=INSTRUCTION,
-    model="gemini-2.5-flash",
+    model="gemini-1.5-flash",
     tools=[mcp_toolset]
 )

@@ -36,6 +36,17 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 class GenerateRequest(BaseModel):
     username: str
 
+@app.get("/", response_class=HTMLResponse)
+async def read_index():
+    """Serve the frontend index.html."""
+    index_path = os.path.join(STATIC_DIR, "index.html")
+    if os.path.exists(index_path):
+        with open(index_path, "r", encoding="utf-8") as f:
+            content = f.read()
+            # Replace $BACKEND_URL for local development if not already replaced
+            return content.replace("$BACKEND_URL", "http://localhost:8080")
+    return "index.html not found in static directory"
+
 @app.get("/health")
 async def health():
     return {"status": "healthy"}

@@ -27,7 +27,7 @@ async def analyze_profile_test(github_data):
     """
     
     response = client.models.generate_content(
-        model="gemini-2.5-flash",
+        model="gemini-1.5-flash",
         contents=prompt
     )
     

@@ -1,12 +1,13 @@
-from mcp.server.fastmcp import FastMCP
-import requests
-import json
 import os
 from typing import Dict, List
-import google.generativeai as genai
-from dotenv import load_dotenv
+import requests
+import json
 import logging
 import traceback
+from dotenv import load_dotenv
+from google import genai
+from google.genai import types
+from mcp.server.fastmcp import FastMCP
 
 # Setup logging
 logging.basicConfig(level=logging.DEBUG)
@@ -15,15 +16,17 @@ logger = logging.getLogger(__name__)
 # Load environment variables
 load_dotenv()
 
-# Initialize Google Generative AI
+# Initialize Google GenAI client
 api_key = os.getenv("GOOGLE_API_KEY")
-if not api_key:
-    logger.warning("GOOGLE_API_KEY not found in environment variables")
+client = None
+if not api_key or (api_key.startswith("AIza") and len(api_key) < 20): # Simple check for placeholder
+    logger.warning("Valid GOOGLE_API_KEY not found. Gemini features will be disabled.")
 else:
-    genai.configure(api_key=api_key)
-    logger.info("Google Generative AI configured successfully")
-
-model = genai.GenerativeModel("gemini-2.5-flash")
+    try:
+        client = genai.Client(api_key=api_key)
+        logger.info("Google GenAI client initialized successfully")
+    except Exception as e:
+        logger.error(f"Failed to initialize GenAI client: {e}")
 
 # Initialize FastMCP server
 mcp = FastMCP("github-card-generator")
@@ -35,17 +38,23 @@ def scrape_github(username: str) -> Dict:
     try:
         logger.info(f"Scraping GitHub for user: {username}")
         base_url = f"https://api.github.com/users/{username}"
-        user_response = requests.get(base_url)
+        headers = {}
+        github_token = os.getenv("GITHUB_TOKEN")
+        if github_token:
+            headers["Authorization"] = f"token {github_token}"
+            logger.info("Using GitHub token for authentication")
+            
+        user_response = requests.get(base_url, headers=headers)
         
         if user_response.status_code != 200:
             logger.error(f"GitHub API error for {username}: {user_response.status_code}")
-            return {"error": f"User {username} not found"}
+            return {"error": f"User {username} not found (Status: {user_response.status_code})"}
         
         user_data = user_response.json()
         
         # Fetch repos
         repos_url = f"{base_url}/repos?sort=stars&direction=desc&per_page=10"
-        repos_response = requests.get(repos_url)
+        repos_response = requests.get(repos_url, headers=headers)
         repos = repos_response.json() if repos_response.status_code == 200 else []
         
         top_6_repos = []
@@ -113,7 +122,7 @@ def analyze_profile(github_data: Dict) -> Dict:
         }
 
     try:
-        logger.info("Analyzing GitHub profile with Gemini")
+        logger.info("Analyzing GitHub profile")
         
         # Check if there's an error in the github_data
         if "error" in github_data:
@@ -124,8 +133,8 @@ def analyze_profile(github_data: Dict) -> Dict:
             fallback["fun_fact"] = "Profile is private or doesn't exist"
             return fallback
 
-        if not api_key:
-            logger.warning("No Google API key available, using fallback analysis")
+        if not client:
+            logger.warning("No Google GenAI client available, using fallback analysis")
             return fallback_analysis()
         
         prompt = f"""
@@ -141,25 +150,25 @@ def analyze_profile(github_data: Dict) -> Dict:
             "card_theme": "one of: 'hacker', 'builder', 'researcher', 'designer', 'open-source-hero'"
         }}
         """
-        response = model.generate_content(prompt)
+        
+        response = client.models.generate_content(
+            model="gemini-1.5-flash",
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json"
+            )
+        )
+        
         try:
-            # Extract JSON from response (handling potential markdown formatting)
-            content = response.text
-            if "```json" in content:
-                content = content.split("```json")[1].split("```")[0].strip()
-            elif "```" in content:
-                content = content.split("```")[1].split("```")[0].strip()
-            
-            result = json.loads(content)
+            result = json.loads(response.text)
             result.setdefault("profile_summary", fallback_analysis()["profile_summary"])
             result.setdefault("top_skills", github_data.get("top_languages", ["Python", "JavaScript", "Unknown"]))
             result.setdefault("fun_fact", "Consistently building and iterating on projects.")
             result.setdefault("card_theme", "builder")
-            logger.info("Successfully analyzed profile")
+            logger.info("Successfully analyzed profile with Gemini")
             return result
         except json.JSONDecodeError as json_error:
             logger.error(f"Failed to parse Gemini response as JSON: {json_error}")
-            logger.debug(f"Raw response: {response.text}")
             return fallback_analysis()
     except Exception as e:
         logger.error(f"Error analyzing profile: {e}")
